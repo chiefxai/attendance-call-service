@@ -721,7 +721,7 @@ export interface CallAnalytics {
   dispatch: {measured:number;on_time:number;average_delay:number|null};
 }
 export interface CallAnalyticsAttempt {
-  id:string;created_at:string;scheduled_at:string;answered_at:string|null;duration_seconds:number|null;status:string;stage:string;attempt_number:number;provider:string;call_target_role:string;assignment_id:string;caregiver:string;patient:string;hour:number;outcome:Exclude<CallAnalyticsOutcome,"all"|"duration">;
+  id:string;created_at:string;scheduled_at:string;answered_at:string|null;duration_seconds:number|null;status:string;stage:string;attempt_number:number;provider:string;call_target_role:string;assignment_id:string;caregiver:string;patient:string;care_manager_id?:string|null;care_manager?:string|null;branch?:string|null;hour:number;outcome:Exclude<CallAnalyticsOutcome,"all"|"duration">;
 }
 export interface LiveCallQueue {
   queue:{upcoming:number;due:number;overdue:number;pending_dispatch:number;unverified:number;retries:number;active:number;reconciliation:number};

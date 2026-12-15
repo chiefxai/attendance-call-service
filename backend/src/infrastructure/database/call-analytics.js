@@ -12,9 +12,16 @@ const attemptCte = `WITH attempts AS (
  SELECT a.id,a.created_at,a.scheduled_at,a.answered_at,a.duration_seconds,a.status,a.stage,a.attempt_number,a.provider,a.call_target_role,
    a.session_id,COALESCE(NULLIF(LOWER(TRIM(s.language)),''),'unknown') AS language,
    s.external_assignment_id AS assignment_id,s.employee->>'name' AS caregiver,s.patient->>'name' AS patient,
+   COALESCE(NULLIF(d.care_manager_external_id,''),NULLIF(s.assignment_metadata->>'careManagerId','')) AS care_manager_id,
+   COALESCE(NULLIF(d.care_manager_name,''),NULLIF(s.assignment_metadata->>'careManagerName',''),'Unassigned') AS care_manager,
+   COALESCE(NULLIF(d.branch,''),NULLIF(s.assignment_metadata->>'branch',''),'Unassigned') AS branch,
    EXTRACT(HOUR FROM a.created_at AT TIME ZONE $3)::int AS hour,
    ${outcomeSql} AS outcome
  FROM attendance_call_attempts a JOIN attendance_sessions s ON s.id=a.session_id AND s.organization_id=a.organization_id
+ LEFT JOIN athulya_schedules d ON d.organization_id=s.organization_id
+   AND d.athulya_schedule_id=s.external_assignment_id
+   AND COALESCE(d.athulya_schedule_pk,'')=COALESCE(s.assignment_metadata->>'athulyaSchedulePk','')
+   AND d.schedule_date::text=COALESCE(s.assignment_metadata->>'athulyaScheduleDate',(COALESCE(s.scheduled_start_at,s.scheduled_end_at) AT TIME ZONE $3)::date::text)
  CROSS JOIN LATERAL (SELECT LOWER(REGEXP_REPLACE(a.status,'[ _-]','','g')) AS status) normalized
  WHERE a.organization_id=$1 AND a.created_at >= ($2::date::timestamp AT TIME ZONE $3)
    AND a.created_at < (($2::date+1)::timestamp AT TIME ZONE $3)

@@ -129,13 +129,25 @@ export function buildReport(source:ReportSource,range:ReportRange,o:ReportOption
   }
  }
  if(includesCalls(o.type)){
-  notes.push("Call performance is organization-wide, based on attempt creation date (IST), not duty date. Answered calls do not necessarily confirm attendance.");
+  notes.push("Call performance is organization-wide, based on attempt creation date (IST), not duty date. Answered calls do not necessarily confirm attendance. Care manager escalation counts are per call attempt, so retries count separately; Picked means answered, and Not picked combines no-answer, failed and other outcomes.");
   const outcomes=["answered","no_answer","failed","other"] as const;
   const samples=calls.filter(c=>c.duration_seconds!=null&&Number.isFinite(c.duration_seconds));
-  metrics.push({label:"Call attempts",value:calls.length},{label:"Answered calls",value:calls.filter(c=>c.outcome==="answered").length},{label:"Average recorded duration (s)",value:samples.length?Math.round(samples.reduce((n,c)=>n+(c.duration_seconds||0),0)/samples.length):"—"});
+  const managerCalls=calls.filter(c=>c.call_target_role==="care_manager");
+  const pickedManagerCalls=managerCalls.filter(c=>c.outcome==="answered");
+  const notPickedManagerCalls=managerCalls.filter(c=>c.outcome!=="answered");
+  metrics.push({label:"Call attempts",value:calls.length},{label:"Answered calls",value:calls.filter(c=>c.outcome==="answered").length},{label:"Care manager escalation calls",value:managerCalls.length},{label:"Picked by care manager",value:pickedManagerCalls.length},{label:"Not picked by care manager",value:notPickedManagerCalls.length},{label:"Average recorded duration (s)",value:samples.length?Math.round(samples.reduce((n,c)=>n+(c.duration_seconds||0),0)/samples.length):"—"});
   if(o.summary||o.charts)tables.push({name:"Call outcomes",columns:["Outcome","Count"],rows:outcomes.map(s=>[human(s),calls.filter(c=>c.outcome===s).length])});
   if(o.summary)tables.push({name:"Call target summary",columns:["Target","Attempts","Answered"],rows:[...new Set(calls.map(c=>c.call_target_role))].map(role=>[human(role),calls.filter(c=>c.call_target_role===role).length,calls.filter(c=>c.call_target_role===role&&c.outcome==="answered").length])});
-  if(o.details)tables.push({name:"Call attempts",columns:[...(o.ids?["Attempt ID","Assignment ID"]:[]),"Created (IST)","Patient","Caregiver","Stage","Target","Attempt number","Outcome","Provider","Duration (s)"],rows:calls.map(c=>[...(o.ids?[c.id,c.assignment_id]:[]),format(c.created_at),c.patient||"—",c.caregiver||"—",human(c.stage),human(c.call_target_role),c.attempt_number,human(c.outcome),c.provider||"—",c.duration_seconds??"—"])});
+  if(o.summary||o.charts){
+   const careManagerGroups=new Map<string,{id:string;name:string;calls:CallAnalyticsAttempt[]}>();
+   for(const call of managerCalls){const id=call.care_manager_id||call.care_manager||"Unassigned";const group=careManagerGroups.get(id)||{id,name:call.care_manager||"Unassigned",calls:[]};group.calls.push(call);careManagerGroups.set(id,group);}
+   const branchGroups=new Map<string,CallAnalyticsAttempt[]>();
+   for(const call of managerCalls){const branch=call.branch||"Unassigned";const group=branchGroups.get(branch)||[];group.push(call);branchGroups.set(branch,group);}
+   const outcomesFor=(list:CallAnalyticsAttempt[])=>[list.length,list.filter(c=>c.outcome==="answered").length,list.filter(c=>c.outcome!=="answered").length];
+   tables.push({name:"Care manager escalations by care manager",columns:["Care manager","Care manager ID","Escalated calls","Picked","Not picked"],rows:[...careManagerGroups.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(g=>[g.name,g.id==="Unassigned"?"—":g.id,...outcomesFor(g.calls)]),note:"Picked = answered. Not picked combines no-answer, failed and other outcomes. Retries count as separate calls."});
+   tables.push({name:"Care manager escalations by branch",columns:["Branch","Escalated calls","Picked","Not picked"],rows:[...branchGroups.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([branch,list])=>[branch,...outcomesFor(list)]),note:"Only care manager call attempts are included. Retries count as separate calls."});
+  }
+  if(o.details)tables.push({name:"Call attempts",columns:[...(o.ids?["Attempt ID","Assignment ID"]:[]),"Created (IST)","Patient","Caregiver","Branch","Care manager","Stage","Target","Attempt number","Outcome","Provider","Duration (s)"],rows:calls.map(c=>[...(o.ids?[c.id,c.assignment_id]:[]),format(c.created_at),c.patient||"—",c.caregiver||"—",c.branch||"Unassigned",c.care_manager||"Unassigned",human(c.stage),human(c.call_target_role),c.attempt_number,human(c.outcome),c.provider||"—",c.duration_seconds??"—"])});
  }
  if(includesDelivery(o.type)){
   notes.push("Integration delivery is organization-wide, based on attendance event date (IST), using latest recorded delivery status. Historical sync-run reporting is not included.");
